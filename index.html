@@ -1,0 +1,124 @@
+// ゲームの設定
+const config = {
+    type: Phaser.AUTO,
+    width: 480,
+    height: 480,
+    physics: {
+        default: 'arcade',
+        arcade: { debug: false }
+    },
+    scene: { preload, create, update }
+};
+
+const game = new Phaser.Game(config);
+const TILE_SIZE = 32;
+
+function preload() {
+    // 動物スプライト（0-3: 歩行, 4: 死亡）
+    this.load.spritesheet('cat', 'assets/cat.png', { frameWidth: 32, frameHeight: 32 });
+    this.load.spritesheet('bear', 'assets/bear.png', { frameWidth: 32, frameHeight: 32 });
+    // 爆弾とエフェクト
+    this.load.image('apple', 'assets/apple.png');
+    this.load.spritesheet('explosion', 'assets/explosion.png', { frameWidth: 32, frameHeight: 32 });
+}
+
+function create() {
+    this.isGameOver = false;
+
+    // 1. プレイヤーの生成
+    this.player1 = this.physics.add.sprite(TILE_SIZE * 1.5, TILE_SIZE * 1.5, 'cat');
+    this.player2 = this.physics.add.sprite(TILE_SIZE * 13.5, TILE_SIZE * 13.5, 'bear');
+
+    // 2. グループ設定
+    this.apples = this.physics.add.staticGroup();
+    this.explosions = this.physics.add.group();
+
+    // 3. アニメーション定義
+    this.anims.create({
+        key: 'explode_ani',
+        frames: this.anims.generateFrameNumbers('explosion', { start: 0, end: 5 }),
+        frameRate: 15,
+        hideOnComplete: true
+    });
+
+    // 4. 操作キー設定
+    this.keys1 = this.input.keyboard.addKeys({
+        up: 'W', down: 'S', left: 'A', right: 'D', action: 'SPACE'
+    });
+    this.keys2 = this.input.keyboard.createCursorKeys();
+    this.keys2.action = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ENTER);
+
+    // 5. 当たり判定（爆発とプレイヤー）
+    this.physics.add.overlap([this.player1, this.player2], this.explosions, hitPlayer, null, this);
+}
+
+function update() {
+    if (this.isGameOver) return;
+
+    // プレイヤー1の移動
+    handleMovement(this.player1, this.keys1);
+    // プレイヤー2の移動
+    handleMovement(this.player2, this.keys2);
+
+    // 爆弾設置
+    if (Phaser.Input.Keyboard.JustDown(this.keys1.action)) dropApple.call(this, this.player1);
+    if (Phaser.Input.Keyboard.JustDown(this.keys2.action)) dropApple.call(this, this.player2);
+}
+
+// --- 補助関数 ---
+
+function handleMovement(player, keys) {
+    player.setVelocity(0);
+    const speed = 160;
+    if (keys.left.isDown) player.setVelocityX(-speed);
+    else if (keys.right.isDown) player.setVelocityX(speed);
+    if (keys.up.isDown) player.setVelocityY(-speed);
+    else if (keys.down.isDown) player.setVelocityY(speed);
+}
+
+function dropApple(player) {
+    const x = Math.floor(player.x / TILE_SIZE) * TILE_SIZE + TILE_SIZE / 2;
+    const y = Math.floor(player.y / TILE_SIZE) * TILE_SIZE + TILE_SIZE / 2;
+
+    const apple = this.apples.create(x, y, 'apple');
+    // 2秒後に爆発
+    this.time.delayedCall(2000, () => {
+        apple.destroy();
+        createExplosion.call(this, x, y);
+    });
+}
+
+function createExplosion(x, y) {
+    const directions = [[0,0], [0,-1], [0,1], [-1,0], [1,0]]; // 十字方向
+    directions.forEach(dir => {
+        const ex = x + dir[0] * TILE_SIZE;
+        const ey = y + dir[1] * TILE_SIZE;
+        const exp = this.explosions.create(ex, ey, 'explosion');
+        exp.play('explode_ani');
+        // アニメーション終了時にオブジェクト削除
+        exp.on('animationcomplete', () => exp.destroy());
+    });
+}
+
+function hitPlayer(player, explosion) {
+    if (this.isGameOver) return;
+    this.isGameOver = true;
+    this.physics.pause();
+
+    // 死亡演出：フレーム変更と回転
+    player.anims.stop();
+    player.setFrame(4); 
+    player.setAngle(90);
+    player.setTint(0xff0000);
+
+    const winner = (player === this.player1) ? "クマ" : "ネコ";
+    showResult.call(this, winner);
+}
+
+function showResult(winner) {
+    const txt = this.add.text(240, 240, `${winner} の勝利！\n\nRキーでリトライ`, {
+        fontSize: '32px', fill: '#fff', align: 'center'
+    }).setOrigin(0.5);
+
+    this.input.keyboard.once('keydown-R', () => this.scene.restart());
+}
